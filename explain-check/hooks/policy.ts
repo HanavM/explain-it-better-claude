@@ -112,18 +112,17 @@ export function rollDay(t: Throttle, now: number): Throttle {
   return day === t.day ? t : { ...t, day, asksToday: 0, skipStreak: 0 }
 }
 
-// Each skip in a row doubles the gap (capped at 8x) and halves the chance,
-// so dismissing the dialog makes it back off on its own.
+// Skipping never backs the checks off: only the menu bar sliders set the rate.
 export function askProbability(jargon: number, technical: boolean, t: Throttle, s: Settings = DEFAULTS): number {
   const p = s.baseRate + (technical ? s.technicalBoost : 0) + s.jargonBoost * jargon
-  return p / 2 ** Math.min(t.skipStreak, 3)
+  return p
 }
 
 export function shouldAsk(now: number, t: Throttle, jargon: number, technical: boolean, roll: number, s: Settings = DEFAULTS): boolean {
   const cur = rollDay(t, now)
   if (cur.paused) return false
   if (cur.asksToday >= s.maxPerDay) return false
-  if (now - cur.lastAskAt < s.minGapMs * 2 ** Math.min(cur.skipStreak, 3)) return false
+  if (now - cur.lastAskAt < s.minGapMs) return false
   return roll < askProbability(jargon, technical, cur, s)
 }
 

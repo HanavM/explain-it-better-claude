@@ -51,10 +51,10 @@ describe('shouldAsk', () => {
   test('the daily cap resets on a new day', () => {
     expect(shouldAsk(now, { ...FRESH, day: 99, asksToday: DEFAULTS.maxPerDay }, 1, true, 0)).toBe(true)
   })
-  test('skips widen the gap', () => {
-    const t = { ...FRESH, day: 100, lastAskAt: now - 15 * 60_000, skipStreak: 2 }
-    expect(shouldAsk(now, t, 1, true, 0)).toBe(false)
-    expect(shouldAsk(now, { ...t, skipStreak: 0 }, 1, true, 0)).toBe(true)
+  test('skips change neither the gap nor the chance', () => {
+    const t = { ...FRESH, day: 100, lastAskAt: now - 6 * 60_000, skipStreak: 3 }
+    expect(shouldAsk(now, t, 0, true, 0.5)).toBe(true)
+    expect(shouldAsk(now, { ...t, lastAskAt: now - 4 * 60_000 }, 0, true, 0)).toBe(false)
   })
   test('the roll decides within the probability', () => {
     expect(shouldAsk(now, FRESH, 0, true, 0.5)).toBe(true)
