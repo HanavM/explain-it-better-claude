@@ -14,16 +14,57 @@ export type Settings = {
 }
 
 // Any kind of reply can be asked about, with technical ones favoured: a reply
-// after tool use (code changes, commands, lookups) is asked 0.35 to 0.55 of
-// the time, any other reply 0.2 to 0.4 (more for jargon-heavy ones either
+// after tool use (code changes, commands, lookups) is asked 0.55 to 0.75 of
+// the time, any other reply 0.4 to 0.6 by default (more for jargon-heavy ones either
 // way). The gap and the daily ceiling only stop it from asking too much at once.
 export const DEFAULTS: Settings = {
   minChars: 500,
-  minGapMs: 10 * 60_000,
-  maxPerDay: 20,
-  baseRate: 0.2,
+  minGapMs: 5 * 60_000,
+  maxPerDay: 40,
+  baseRate: 0.4,
   technicalBoost: 0.15,
   jargonBoost: 0.2,
+}
+
+// What the menu bar app writes to data/knobs.json. Any missing or bad value
+// keeps its default, and every value is clamped to the slider's range.
+export type Knobs = {
+  askChance: number      // 0..1, chance a long non-technical reply is asked about
+  ratingShare: number    // 0..1, share of checks that are the 1-5 rating
+  minGapMinutes: number  // 0..60, quiet time after a check
+  maxPerDay: number      // 1..100
+  paused: boolean
+}
+
+export const KNOB_DEFAULTS: Knobs = {
+  askChance: DEFAULTS.baseRate,
+  ratingShare: 0.5,
+  minGapMinutes: DEFAULTS.minGapMs / 60_000,
+  maxPerDay: DEFAULTS.maxPerDay,
+  paused: false,
+}
+
+export function readKnobs(raw: string | undefined): Knobs {
+  let j: Record<string, unknown> = {}
+  try {
+    const parsed = raw ? JSON.parse(raw) : {}
+    if (parsed && typeof parsed === 'object') j = parsed as Record<string, unknown>
+  } catch {}
+  const num = (k: keyof Knobs, lo: number, hi: number): number => {
+    const v = j[k]
+    return typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : (KNOB_DEFAULTS[k] as number)
+  }
+  return {
+    askChance: num('askChance', 0, 1),
+    ratingShare: num('ratingShare', 0, 1),
+    minGapMinutes: num('minGapMinutes', 0, 60),
+    maxPerDay: Math.round(num('maxPerDay', 1, 100)),
+    paused: j.paused === true,
+  }
+}
+
+export function settingsFrom(k: Knobs): Settings {
+  return { ...DEFAULTS, baseRate: k.askChance, minGapMs: k.minGapMinutes * 60_000, maxPerDay: k.maxPerDay }
 }
 
 export type Throttle = {

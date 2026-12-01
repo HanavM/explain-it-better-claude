@@ -4,6 +4,7 @@ Claude is great at coding but sucks at explaining what it did. This repo is a RL
 
 - `explain-check/` Claude Code plugin: popup feedback + injects the live prompt
 - `pipeline/` ingest → label → round (propose, replay, judge, DPO, deploy)
+- `menubar/` menu bar sliders for how often popups appear (`menubar/build.sh`, then the `knobs` launch agent); writes `data/knobs.json`, which the plugin reads before each check
 - `dashboard/` `python3 dashboard/serve.py` → http://127.0.0.1:8765
 - `prompts/` deployed prompt versions (`current.json` points at the live one)
 

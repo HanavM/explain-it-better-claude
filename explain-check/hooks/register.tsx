@@ -1,7 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import {
-  DEFAULTS,
   EDIT_TOOLS,
   FRESH,
   NONE,
@@ -13,7 +12,10 @@ import {
   reserve,
   rollDay,
   settle,
+  readKnobs,
+  settingsFrom,
   shouldAsk,
+  type Knobs,
   type Reading,
   type Throttle,
 } from './policy'
@@ -53,8 +55,6 @@ type Explanation = {
 type Pending = { record: Explanation; notBefore: number; promptSeq: number }
 
 const THROTTLE_KEY = 'throttle'
-// Share of automatic checks that are the quick rating instead of the understanding check.
-const RATING_SHARE = 0.5
 // An open rating row goes away unanswered after this long.
 const RATING_TIMEOUT_MS = 5 * 60_000
 const RATINGS = ['Not at all', 'A little', 'Somewhat', 'A lot', 'Loved it'] as const
@@ -109,6 +109,16 @@ async function splitPoints($: EngineInterface, answer: string, request: string, 
   })
   if (!r.isAnswered) $.ui.log(`explain-check: split fell back (${r.reason})`, { to: 'debug' })
   return parsePoints(r.isAnswered ? r.text : undefined, answer, isManual)
+}
+
+// The menu bar sliders, read fresh each time so a change applies at once.
+async function loadKnobs($: EngineInterface): Promise<Knobs> {
+  const home = (await $.env.get('HOME')) ?? '.'
+  try {
+    return readKnobs(await $.fs.read(`${home}/explainer-rl/data/knobs.json`))
+  } catch {
+    return readKnobs(undefined)
+  }
 }
 
 // The live explanation prompt the training loop deployed: its version name and text.
@@ -177,7 +187,7 @@ async function drain($: EngineInterface): Promise<void> {
 
   pending = null
   isAsking = true
-  if (record.trigger === 'auto' && roll() < RATING_SHARE) {
+  if (record.trigger === 'auto' && roll() < (await loadKnobs($)).ratingShare) {
     record.kind = 'rating'
     rating = { record, openedAt: now, promptSeq: current.promptSeq }
     $.ui.invalidate('ui.render')
@@ -341,8 +351,9 @@ export const register: Register = on => {
     if (!eligible) return next(e)
 
     const t = rollDay(await loadThrottle($), now)
-    const canAsk = isHumanTurn && !isAsking && pending === null
-    if (canAsk && shouldAsk(now, t, jargon, toolCalls > 0, roll())) {
+    const knobs = await loadKnobs($)
+    const canAsk = isHumanTurn && !isAsking && pending === null && !knobs.paused
+    if (canAsk && shouldAsk(now, t, jargon, toolCalls > 0, roll(), settingsFrom(knobs))) {
       await $.store.set(THROTTLE_KEY, reserve(t, now))
       // A short wait, so a prompt the person fires straight back cancels it.
       pending = { record: { ...record, trigger: 'auto' }, notBefore: now + 2500, promptSeq }
@@ -364,8 +375,9 @@ export const register: Register = on => {
     if (arg === 'stats') {
       const s = ((await $.store.get(STATS_KEY)) ?? { asked: 0, answered: 0, skipped: 0 }) as Stats
       const t = rollDay(await loadThrottle($), await $.clock.now())
+      const k = await loadKnobs($)
       return {
-        text: `Asked ${s.asked}, answered ${s.answered}, skipped ${s.skipped}. Today: ${t.asksToday}/${DEFAULTS.maxPerDay}${t.paused ? ' (paused)' : ''}. Data: ${await dataDir($)}`,
+        text: `Asked ${s.asked}, answered ${s.answered}, skipped ${s.skipped}. Today: ${t.asksToday}/${k.maxPerDay}${t.paused || k.paused ? ' (paused)' : ''}. Data: ${await dataDir($)}`,
       }
     }
 

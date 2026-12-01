@@ -14,6 +14,9 @@ import {
   parsePoints,
   readAnswer,
   shouldAsk,
+  readKnobs,
+  settingsFrom,
+  KNOB_DEFAULTS,
 } from '../hooks/policy'
 
 const long = (n: number) => 'word '.repeat(Math.ceil(n / 5)).slice(0, n)
@@ -49,21 +52,21 @@ describe('shouldAsk', () => {
     expect(shouldAsk(now, { ...FRESH, day: 99, asksToday: DEFAULTS.maxPerDay }, 1, true, 0)).toBe(true)
   })
   test('skips widen the gap', () => {
-    const t = { ...FRESH, day: 100, lastAskAt: now - 25 * 60_000, skipStreak: 2 }
+    const t = { ...FRESH, day: 100, lastAskAt: now - 15 * 60_000, skipStreak: 2 }
     expect(shouldAsk(now, t, 1, true, 0)).toBe(false)
     expect(shouldAsk(now, { ...t, skipStreak: 0 }, 1, true, 0)).toBe(true)
   })
   test('the roll decides within the probability', () => {
-    expect(shouldAsk(now, FRESH, 0, true, 0.3)).toBe(true)
-    expect(shouldAsk(now, FRESH, 0, true, 0.4)).toBe(false)
-    expect(shouldAsk(now, FRESH, 1, true, 0.5)).toBe(true)
-    expect(shouldAsk(now, FRESH, 1, true, 0.6)).toBe(false)
+    expect(shouldAsk(now, FRESH, 0, true, 0.5)).toBe(true)
+    expect(shouldAsk(now, FRESH, 0, true, 0.6)).toBe(false)
+    expect(shouldAsk(now, FRESH, 1, true, 0.7)).toBe(true)
+    expect(shouldAsk(now, FRESH, 1, true, 0.8)).toBe(false)
   })
   test('non-technical replies can be asked about, just less often', () => {
-    expect(shouldAsk(now, FRESH, 0, false, 0.15)).toBe(true)
-    expect(shouldAsk(now, FRESH, 0, false, 0.25)).toBe(false)
-    expect(shouldAsk(now, FRESH, 1, false, 0.35)).toBe(true)
-    expect(shouldAsk(now, FRESH, 1, false, 0.45)).toBe(false)
+    expect(shouldAsk(now, FRESH, 0, false, 0.35)).toBe(true)
+    expect(shouldAsk(now, FRESH, 0, false, 0.45)).toBe(false)
+    expect(shouldAsk(now, FRESH, 1, false, 0.55)).toBe(true)
+    expect(shouldAsk(now, FRESH, 1, false, 0.65)).toBe(false)
   })
   test('reserve counts the ask up front and blocks the next one', () => {
     const t1 = reserve(FRESH, now)
@@ -119,5 +122,26 @@ describe('readAnswer', () => {
     const r = readAnswer(NONE, pts)
     expect(r.none).toBe(true)
     expect(r.notUnderstood).toEqual(pts)
+  })
+})
+
+describe('menu bar knobs', () => {
+  test('missing or broken file keeps the defaults', () => {
+    expect(readKnobs(undefined)).toEqual(KNOB_DEFAULTS)
+    expect(readKnobs('not json')).toEqual(KNOB_DEFAULTS)
+  })
+  test('values are clamped and applied', () => {
+    const k = readKnobs(JSON.stringify({ askChance: 3, ratingShare: -1, minGapMinutes: 2, maxPerDay: 7.6, paused: true }))
+    expect(k).toEqual({ askChance: 1, ratingShare: 0, minGapMinutes: 2, maxPerDay: 8, paused: true })
+    const s = settingsFrom(k)
+    expect(s.baseRate).toBe(1)
+    expect(s.minGapMs).toBe(120_000)
+    expect(s.maxPerDay).toBe(8)
+  })
+  test('a higher ask chance asks where the default would not', () => {
+    const now = 10 * DAY_MS
+    const t = { ...FRESH, day: 10 }
+    expect(shouldAsk(now, t, 0, false, 0.7, settingsFrom(readKnobs(undefined)))).toBe(false)
+    expect(shouldAsk(now, t, 0, false, 0.7, settingsFrom(readKnobs('{"askChance":0.9}')))).toBe(true)
   })
 })
